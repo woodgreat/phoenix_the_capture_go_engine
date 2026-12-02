@@ -65,6 +65,9 @@ public class Board {
     // 0 = no deadline (node-budget mode, LV6-LV9).
     i64 search_deadline_ms;
     i32 search_timed_out;
+    // 2026-12-02 AI-15: root near-best randomness.
+    // 0 = deterministic; 0-100 maps to margin = variety * 2 eval points.
+    i32 search_variety;
 
     // Simple ko: point of the last single-stone capture (-1 = no ko).
     // The side to move may not capture exactly one stone at this point
@@ -129,6 +132,7 @@ public class Board {
         this.search_cutoff = 0;
         this.search_deadline_ms = 0;
         this.search_timed_out = 0;
+        this.search_variety = 0;
         this.capture_history_len = 0;
         // Initialize TT arrays (2026-10-10)
         this.init_search_tables();
@@ -200,6 +204,7 @@ public class Board {
         this.search_cutoff = src.search_cutoff;
         this.search_deadline_ms = src.search_deadline_ms;
         this.search_timed_out = src.search_timed_out;
+        this.search_variety = src.search_variety;
         this.ko_x = src.ko_x;
         this.ko_y = src.ko_y;
         this.game_over_state = src.game_over_state;
@@ -814,6 +819,19 @@ public class Board {
         this.rng_seed = seed;
     }
 
+    // 2026-12-02 AI-15: variety knob for root near-best selection.
+    // 0 = always play the best move (deterministic and test friendly).
+    public void set_search_variety(i32 v) {
+        i32 n = v;
+        if (n < 0) {
+            n = 0;
+        }
+        if (n > 100) {
+            n = 100;
+        }
+        this.search_variety = n;
+    }
+
     // Ko-point query for the AI layer (ko_x/ko_y stay private)
     public bool is_ko_point(i32 x, i32 y) {
         return x == this.ko_x && y == this.ko_y;
@@ -1390,6 +1408,8 @@ public class Board {
             if (this.grid[x][y] == 0) {
                 this.grid[x][y] = color_to_move;
                 i32 cap = 0;
+                i32 cap_x = -1;
+                i32 cap_y = -1;
                 for (i32 d = 0; d < 4; d++) {
                     i32 ax = x;
                     i32 ay = y;
@@ -1400,7 +1420,12 @@ public class Board {
                     if (this.is_valid(ax, ay)) {
                         if (this.grid[ax][ay] == opp) {
                             if (this.count_liberties(ax, ay) == 0) {
-                                cap = cap + this.remove_group(ax, ay);
+                                i32 removed = this.remove_group(ax, ay);
+                                cap = cap + removed;
+                                if (removed == 1) {
+                                    cap_x = ax;
+                                    cap_y = ay;
+                                }
                             }
                         }
                     }
@@ -1412,6 +1437,23 @@ public class Board {
                 }
                 if (legal) {
                     any_move = true;
+                    // 2026-12-02 AI-01: virtual captures count toward the
+                    // game target, so evaluate_for sees terminal wins/losses.
+                    if (cap > 0) {
+                        if (color_to_move == 1) {
+                            this.black_captures = this.black_captures + cap;
+                        } else {
+                            this.white_captures = this.white_captures + cap;
+                        }
+                    }
+                    // 2026-12-02 AI-02: the ko point follows the virtual move.
+                    if (cap == 1) {
+                        this.ko_x = cap_x;
+                        this.ko_y = cap_y;
+                    } else {
+                        this.ko_x = -1;
+                        this.ko_y = -1;
+                    }
                     i32 val = this.minimax_sel(depth - 1, opp, ai_color, alpha, beta, width);
                     for (i32 i = 0; i < 13; i++) {
                         for (i32 j = 0; j < 13; j++) {
@@ -1510,6 +1552,15 @@ public class Board {
                         ok = false;
                     }
                     if (ok) {
+                        // 2026-12-02 AI-01: virtual captures count toward
+                        // the game target before the static evaluation.
+                        if (cap > 0) {
+                            if (color == 1) {
+                                this.black_captures = this.black_captures + cap;
+                            } else {
+                                this.white_captures = this.white_captures + cap;
+                            }
+                        }
                         i32 v = this.evaluate_for(color) + cap * 2000;
                         cand[n] = x * 13 + y;
                         cval[n] = v;
@@ -1562,6 +1613,9 @@ public class Board {
                     }
                 }
                 this.grid[x][y] = color;
+                i32 root_cap = 0;
+                i32 root_cap_x = -1;
+                i32 root_cap_y = -1;
                 for (i32 d = 0; d < 4; d++) {
                     i32 ax = x;
                     i32 ay = y;
@@ -1572,10 +1626,31 @@ public class Board {
                     if (this.is_valid(ax, ay)) {
                         if (this.grid[ax][ay] == opp) {
                             if (this.count_liberties(ax, ay) == 0) {
-                                this.remove_group(ax, ay);
+                                i32 removed = this.remove_group(ax, ay);
+                                root_cap = root_cap + removed;
+                                if (removed == 1) {
+                                    root_cap_x = ax;
+                                    root_cap_y = ay;
+                                }
                             }
                         }
                     }
+                }
+                // 2026-12-02 AI-01/AI-02: the root move is a virtual move
+                // too; count its captures and set the ko point.
+                if (root_cap > 0) {
+                    if (color == 1) {
+                        this.black_captures = this.black_captures + root_cap;
+                    } else {
+                        this.white_captures = this.white_captures + root_cap;
+                    }
+                }
+                if (root_cap == 1) {
+                    this.ko_x = root_cap_x;
+                    this.ko_y = root_cap_y;
+                } else {
+                    this.ko_x = -1;
+                    this.ko_y = -1;
                 }
                 this.search_nodes = 0;
                 this.search_budget = budget_per_candidate;
@@ -1596,7 +1671,7 @@ public class Board {
                 this.black_captures = save_bc;
                 this.white_captures = save_wc;
                 this.move_count = save_mc;
-                if (noise > 0) {
+                if (noise > 0 && this.search_variety > 0) {
                     val = val + this.rand_below(noise * 2 + 1) - noise;
                 }
                 if (val > best_val) {
@@ -1625,13 +1700,21 @@ public class Board {
     // candidate finished before the wall-clock deadline. If even depth 2
     // does not finish, the best static move is returned.
     public i32 search_root_timed(i32 color, i32 root_width, i32 max_depth, i32 child_width, i64 time_ms, i32 noise, i32 blunder) {
-        this.search_deadline_ms = this.now_ms() + time_ms;
+        i64 search_start_ms = this.now_ms();
+        this.search_deadline_ms = search_start_ms + time_ms;
         this.search_timed_out = 0;
         i32 opp = this.opponent(color);
         i32[169] cand = {0};
         i32[169] cval = {0};
         i32[64] top = {0};
         i32 n = 0;
+        i32 completed_depth = 0;
+        i32 total_nodes = 0;
+        i32[64] round_enc = {0};
+        i32[64] round_val = {0};
+        i32[64] last_enc = {0};
+        i32[64] last_val = {0};
+        i32 last_n = 0;
         i32[13][13] snap = {0};
         i32 save_ko_x = this.ko_x;
         i32 save_ko_y = this.ko_y;
@@ -1673,6 +1756,15 @@ public class Board {
                         ok = false;
                     }
                     if (ok) {
+                        // 2026-12-02 AI-01: virtual captures count toward
+                        // the game target before the static evaluation.
+                        if (cap > 0) {
+                            if (color == 1) {
+                                this.black_captures = this.black_captures + cap;
+                            } else {
+                                this.white_captures = this.white_captures + cap;
+                            }
+                        }
                         i32 v = this.evaluate_for(color) + cap * 2000;
                         cand[n] = x * 13 + y;
                         cval[n] = v;
@@ -1742,6 +1834,9 @@ public class Board {
                         }
                     }
                     this.grid[x][y] = color;
+                    i32 root_cap = 0;
+                    i32 root_cap_x = -1;
+                    i32 root_cap_y = -1;
                     for (i32 d = 0; d < 4; d++) {
                         i32 ax = x;
                         i32 ay = y;
@@ -1752,15 +1847,37 @@ public class Board {
                         if (this.is_valid(ax, ay)) {
                             if (this.grid[ax][ay] == opp) {
                                 if (this.count_liberties(ax, ay) == 0) {
-                                    this.remove_group(ax, ay);
+                                    i32 removed = this.remove_group(ax, ay);
+                                    root_cap = root_cap + removed;
+                                    if (removed == 1) {
+                                        root_cap_x = ax;
+                                        root_cap_y = ay;
+                                    }
                                 }
                             }
                         }
+                    }
+                    // 2026-12-02 AI-01/AI-02: the root move is a virtual
+                    // move too; count its captures and set the ko point.
+                    if (root_cap > 0) {
+                        if (color == 1) {
+                            this.black_captures = this.black_captures + root_cap;
+                        } else {
+                            this.white_captures = this.white_captures + root_cap;
+                        }
+                    }
+                    if (root_cap == 1) {
+                        this.ko_x = root_cap_x;
+                        this.ko_y = root_cap_y;
+                    } else {
+                        this.ko_x = -1;
+                        this.ko_y = -1;
                     }
                     this.search_nodes = 0;
                     this.search_budget = 1000000000;
                     this.search_cutoff = 0;
                     i32 val = this.minimax_sel(depth, opp, color, -INF, INF, child_width);
+                    total_nodes = total_nodes + this.search_nodes;
                     for (i32 i = 0; i < 13; i++) {
                         for (i32 j = 0; j < 13; j++) {
                             this.grid[i][j] = snap[i][j];
@@ -1775,7 +1892,9 @@ public class Board {
                         complete = false;
                         break;
                     }
-                    if (noise > 0) {
+                    round_enc[k] = enc;
+                    round_val[k] = val;
+                    if (noise > 0 && this.search_variety > 0) {
                         val = val + this.rand_below(noise * 2 + 1) - noise;
                     }
                     if (val > d_best_val) {
@@ -1787,11 +1906,55 @@ public class Board {
             if (!complete) {
                 break;
             }
+            completed_depth = depth;
+            last_n = nsel;
+            for (i32 k = 0; k < nsel; k++) {
+                last_enc[k] = round_enc[k];
+                last_val[k] = round_val[k];
+            }
             if (d_best_enc >= 0) {
                 best_enc = d_best_enc;
             }
             depth = depth + 1;
         }
+        // 2026-12-02 AI-15/AI-16: choose randomly among near-best root
+        // moves. A small margin keeps the strength; an extra opening margin
+        // makes repeated user lines diverge early.
+        if (this.search_variety > 0 && last_n > 1) {
+            i32 bestv = last_val[0];
+            for (i32 k = 1; k < last_n; k++) {
+                if (last_val[k] > bestv) {
+                    bestv = last_val[k];
+                }
+            }
+            i32 margin = this.search_variety * 2;
+            if (this.move_count <= 4) {
+                margin = margin + 120;
+            }
+            i32 eligible = 0;
+            for (i32 k = 0; k < last_n; k++) {
+                if (last_val[k] >= bestv - margin) {
+                    eligible = eligible + 1;
+                }
+            }
+            if (eligible > 1) {
+                i32 pick = this.rand_below(eligible);
+                i32 seen = 0;
+                for (i32 k = 0; k < last_n; k++) {
+                    if (last_val[k] >= bestv - margin) {
+                        if (seen == pick) {
+                            best_enc = last_enc[k];
+                        }
+                        seen = seen + 1;
+                    }
+                }
+            }
+        }
+        // 2026-12-02 AI-03: effective-depth statistics (DEBUG_ON only).
+        debug_log_i32(1, "SEARCH", "completed_depth", completed_depth);
+        debug_log_i32(1, "SEARCH", "total_nodes", total_nodes);
+        debug_log_i32(1, "SEARCH", "root_candidates", nsel);
+        debug_log_i32(1, "SEARCH", "elapsed_ms", (i32)(this.now_ms() - search_start_ms));
         this.search_deadline_ms = 0;
         this.search_timed_out = 0;
         if (blunder > 0 && nsel > 1) {

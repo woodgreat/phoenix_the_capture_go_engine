@@ -157,7 +157,7 @@ void main() {
     bool show_board_flag = false;
     i32 startup_level = 1;
     if (arg1 == "--version") {
-        println!("phoenix 0.3.15.20261117085720");
+        println!("phoenix 0.3.16.20261202223836");
         return;
     }
     if (arg1 == "--help") {
@@ -229,6 +229,8 @@ void main() {
     // Legacy single AI object (for backward compatibility with set ai level)
     i32 ai_level = startup_level;
     AIWrapper ai = create_ai(ai_level);
+    // 2026-12-02 AI-17: root near-best randomness (0 = deterministic).
+    i32 ai_variety = 30;
     
     // 2026-11-03: Capture targets (black needs 6, white needs 5)
 
@@ -365,7 +367,7 @@ void main() {
         } else if (cmd == "name") {
             println!("={}Phoenix, Wood Capture Go Engine", p);
         } else if (cmd == "version") {
-            println!("={}0.3.15.20261117085720", p);
+            println!("={}0.3.16.20261202223836", p);
         } else if (cmd == "known_command") {
             String k = "false";
             // 2026-11-12: keep this list identical to list_commands.
@@ -394,6 +396,7 @@ void main() {
                 || a1 == "set_ai_level_all" || a1 == "sala"
                 || a1 == "set_ai_level_black" || a1 == "salb"
                 || a1 == "set_ai_level_white" || a1 == "salw"
+                || a1 == "set_ai_variety" || a1 == "sav"
                 || a1 == "help" || a1 == "h" || a1 == "ls") {
                 k = "true";
             }
@@ -446,6 +449,7 @@ void main() {
             println!("  set_ai_level_white <n>, salw  - set white");
             println!("  set ai <n>, set ai level <n>  - legacy alias for sala");
             println!("  print_ai_level, pal, wood_ai_level - show levels; pal <n> sets both");
+            println!("  set_ai_variety <0-100>, sav   - variety: 0 deterministic, 100 widest");
             println!("");
             println!("Export:");
             println!("  export_sgf, es                - write standard SGF");
@@ -508,6 +512,8 @@ void main() {
             println!("set_ai_level_black");
             println!("salw");
             println!("set_ai_level_white");
+            println!("set_ai_variety");
+            println!("sav");
             println!("help");
             println!("h");
             println!("ls");
@@ -1001,6 +1007,21 @@ void main() {
                     println!("?{}unacceptable level", p);
                 }
             }
+        } else if (cmd == "set_ai_variety" || cmd == "sav") {
+            // 2026-12-02 AI-17: 0 = deterministic, 100 = widest.
+            if (a1 == "") {
+                println!("={}{}", p, ai_variety);
+            } else {
+                i32 nv = str_to_i32(a1.clone());
+                if (nv < 0) {
+                    nv = 0;
+                }
+                if (nv > 100) {
+                    nv = 100;
+                }
+                ai_variety = nv;
+                println!("={}{}", p, ai_variety);
+            }
         } else if (cmd == "genmove") {
             // genmove <color>: level-1 AI (greedy capture / random)
             // 2026-11-16: color tokens are case-insensitive.
@@ -1021,6 +1042,8 @@ void main() {
                 hist_meta.push(b.move_count);
                 // dispatch through the unified AI interface
                 // 2026-11-03: Use separate AI objects for black and white
+                // 2026-12-02 AI-15: pass the variety knob into the search.
+                b.set_search_variety(ai_variety);
                 i32 lx = 0;
                 i32 ly = 0;
                 if (color == 1) {

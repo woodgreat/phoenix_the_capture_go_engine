@@ -27,13 +27,20 @@ DIST_DIR="dist"
 mkdir -p "$DIST_DIR/windows" "$DIST_DIR/temp/windows"
 
 # 查找 hust 生成的 Cargo 项目根目录
-# 依次在以下目录中查找 Cargo.toml (限制深度避免误匹配):
-#   1. $HOME/.local/bin/build     - 本机 hust 默认输出位置 (源码安装)
-#   2. $HOME/.cargo/bin/build     - hust 通过 cargo 安装时的输出位置
-#   3. /home/aaa/.cargo/bin/build - 历史/兼容路径
+# 2026-12-02: prefer the cargo-installed output first, and require the
+# Cargo package name to be "phoenix" so stale probe projects are ignored.
 find_hust_cargo_project() {
-    find $HOME/.local/bin/build $HOME/.cargo/bin/build /home/aaa/.cargo/bin/build \
-        -maxdepth 2 -name "Cargo.toml" -type f 2>/dev/null | head -1 | xargs -r dirname
+    for d in "$HOME/.cargo/bin/build/temp" "$HOME/.local/bin/build/temp" \
+             "/home/aaa/.cargo/bin/build/temp" "$HOME/.cargo/bin/build" \
+             "$HOME/.local/bin/build" "/home/aaa/.cargo/bin/build"; do
+        if [ -f "$d/Cargo.toml" ] && grep -q '^name = "phoenix"' "$d/Cargo.toml"; then
+            echo "$d"
+            return 0
+        fi
+    done
+    find "$HOME/.cargo/bin/build" "$HOME/.local/bin/build" "/home/aaa/.cargo/bin/build" \
+        -maxdepth 3 -name "Cargo.toml" -type f \
+        -exec grep -l '^name = "phoenix"' {} \; 2>/dev/null | head -1 | xargs -r dirname
 }
 
 echo "=== 编译 Windows 版本 ==="

@@ -1,0 +1,76 @@
+// test_search_capture_accounting.hust - AI-01/AI-02 regression
+//
+// Verifies that virtual captures inside the search update the capture
+// counters, so evaluate_for sees terminal wins and losses inside the tree.
+// Also verifies that the counters and ko point are restored afterwards.
+
+use board;
+
+void check(bool cond, String name) {
+    if (cond) {
+        println!("  [PASS] {}", name);
+    } else {
+        println!("  [FAIL] {}", name);
+    }
+}
+
+// Black has 5 captures (target 6). White stone at (5,5) is in atari:
+// black stones at (5,4), (5,6), (4,5), liberty at (6,5).
+// Capturing there must be valued as a terminal win inside the tree.
+void test_black_capture_win_inside_tree() {
+    println!("Test 1: black capture reaches target inside search");
+    Board b = new Board();
+    b.clear();
+    b.set_captures(1, 5);
+    b.place_raw(5, 5, 2);
+    b.place_raw(5, 4, 1);
+    b.place_raw(5, 6, 1);
+    b.place_raw(4, 5, 1);
+
+    i32 val = b.minimax_sel(1, 1, 1, -999999, 999999, 8);
+    check(val >= 900000, "maximizing node values the winning capture as terminal");
+    check(b.black_captures == 5, "black capture counter restored after search");
+}
+
+// White has 4 captures (target 5). Black stone at (5,5) is in atari:
+// white stones at (5,4), (5,6), (4,5), liberty at (6,5).
+// White capturing there must be seen as a terminal loss for black.
+void test_white_capture_win_inside_tree() {
+    println!("Test 2: white capture reaches target inside search");
+    Board b = new Board();
+    b.clear();
+    b.set_captures(2, 4);
+    b.place_raw(5, 5, 1);
+    b.place_raw(5, 4, 2);
+    b.place_raw(5, 6, 2);
+    b.place_raw(4, 5, 2);
+
+    i32 val = b.minimax_sel(1, 2, 1, -999999, 999999, 8);
+    check(val <= -900000, "minimizing node values the losing capture as terminal");
+    check(b.white_captures == 4, "white capture counter restored after search");
+}
+
+// After a single-stone virtual capture the ko point must follow the move
+// inside the tree, and both counters and ko must be restored afterwards.
+void test_ko_state_restored_after_search() {
+    println!("Test 3: ko point restored after virtual search");
+    Board b = new Board();
+    b.clear();
+    b.place_raw(5, 5, 1);
+    b.place_raw(5, 4, 2);
+    b.place_raw(5, 6, 2);
+    b.place_raw(4, 5, 2);
+    i32 before_ko_x = b.get_ko_x();
+    i32 before_ko_y = b.get_ko_y();
+    b.minimax_sel(1, 2, 2, -999999, 999999, 8);
+    check(b.get_ko_x() == before_ko_x, "ko x restored");
+    check(b.get_ko_y() == before_ko_y, "ko y restored");
+}
+
+void main() {
+    println!("=== search capture accounting tests ===");
+    test_black_capture_win_inside_tree();
+    test_white_capture_win_inside_tree();
+    test_ko_state_restored_after_search();
+    println!("=== done ===");
+}
