@@ -157,7 +157,7 @@ void main() {
     bool show_board_flag = false;
     i32 startup_level = 1;
     if (arg1 == "--version") {
-        println!("phoenix 0.3.16.20261202223836");
+        println!("phoenix 0.3.17.20261202233444");
         return;
     }
     if (arg1 == "--help") {
@@ -367,7 +367,7 @@ void main() {
         } else if (cmd == "name") {
             println!("={}Phoenix, Wood Capture Go Engine", p);
         } else if (cmd == "version") {
-            println!("={}0.3.16.20261202223836", p);
+            println!("={}0.3.17.20261202233444", p);
         } else if (cmd == "known_command") {
             String k = "false";
             // 2026-11-12: keep this list identical to list_commands.
