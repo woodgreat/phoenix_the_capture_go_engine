@@ -1715,6 +1715,9 @@ public class Board {
         i32[64] last_enc = {0};
         i32[64] last_val = {0};
         i32 last_n = 0;
+        // 2026-12-03 AI-04: candidate list for the current depth round.
+        i32[64] cur_enc = {0};
+        i32 cur_n = 0;
         i32[13][13] snap = {0};
         i32 save_ko_x = this.ko_x;
         i32 save_ko_y = this.ko_y;
@@ -1808,13 +1811,18 @@ public class Board {
         if (nsel > 0) {
             best_enc = top[0];
         }
+        // 2026-12-03 AI-04: start each depth with every selected root move.
+        for (i32 k = 0; k < nsel; k++) {
+            cur_enc[k] = top[k];
+        }
+        cur_n = nsel;
         // --- iterative deepening ---
         i32 depth = 2;
         while (depth <= max_depth && best_enc >= 0) {
             i32 d_best_enc = -1;
             i32 d_best_val = -999999;
             bool complete = true;
-            for (i32 k = 0; k < nsel; k++) {
+            for (i32 k = 0; k < cur_n; k++) {
                 if (this.search_timed_out == 1) {
                     complete = false;
                     break;
@@ -1824,7 +1832,7 @@ public class Board {
                     complete = false;
                     break;
                 }
-                i32 enc = top[k];
+                i32 enc = cur_enc[k];
                 if (enc >= 0) {
                     i32 x = enc / 13;
                     i32 y = enc - x * 13;
@@ -1905,10 +1913,40 @@ public class Board {
                 break;
             }
             completed_depth = depth;
-            last_n = nsel;
-            for (i32 k = 0; k < nsel; k++) {
+            last_n = cur_n;
+            for (i32 k = 0; k < cur_n; k++) {
                 last_enc[k] = round_enc[k];
                 last_val[k] = round_val[k];
+            }
+            // 2026-12-03 AI-04: shrink the root set for the next depth so
+            // deeper rounds fit inside the time budget. Depth 2 always
+            // searches the full set; later rounds halve it, floor 6.
+            i32 next_n = cur_n;
+            if (depth >= 3) {
+                next_n = cur_n / 2;
+                if (next_n < 6) {
+                    next_n = 6;
+                }
+            }
+            if (next_n > cur_n) {
+                next_n = cur_n;
+            }
+            if (next_n < cur_n) {
+                for (i32 i = 0; i < next_n; i++) {
+                    i32 bi = -1;
+                    i32 bv = -999999999;
+                    for (i32 j = 0; j < cur_n; j++) {
+                        if (round_val[j] > bv) {
+                            bv = round_val[j];
+                            bi = j;
+                        }
+                    }
+                    if (bi >= 0) {
+                        cur_enc[i] = round_enc[bi];
+                        round_val[bi] = -999999999;
+                    }
+                }
+                cur_n = next_n;
             }
             if (d_best_enc >= 0) {
                 best_enc = d_best_enc;
