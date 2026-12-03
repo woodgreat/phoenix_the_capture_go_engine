@@ -104,6 +104,7 @@ public class Board {
     i32[] tt_depth;   // 256 entries
     i32[] tt_alpha;   // 256 entries
     i32[] tt_beta;    // 256 entries
+    i32[] tt_flag;    // 0 exact, 1 lower, 2 upper
     i32[] zobrist_table;  // 338 entries (169 black + 169 white)
 
     // Constructor: scalar fields + twist-cross opening setup.
@@ -177,6 +178,7 @@ public class Board {
             this.tt_depth.push(0);
             this.tt_alpha.push(-INF);
             this.tt_beta.push(INF);
+            this.tt_flag.push(0);
         }
     }
 
@@ -881,6 +883,12 @@ public class Board {
 
     // TT write helper: prefer same-hash slot, else the shallowest slot in the probe window.
     public void tt_write(i32 hash, i32 depth, i32 score, i32 alpha_in, i32 beta_in) {
+        i32 flag = 0;
+        if (score <= alpha_in) {
+            flag = 2;
+        } else if (score >= beta_in) {
+            flag = 1;
+        }
         i32 store_idx = 0;
         if (hash < 0) {
             store_idx = (0 - hash) % 256;
@@ -906,6 +914,26 @@ public class Board {
         this.tt_depth[store_slot as usize] = depth;
         this.tt_alpha[store_slot as usize] = alpha_in;
         this.tt_beta[store_slot as usize] = beta_in;
+        this.tt_flag[store_slot as usize] = flag;
+    }
+
+    // 2026-12-03 AI-07: hash for the selective search.
+    // zobrist_hash() covers the stones only; the capture counters, the ko
+    // point, the side to move and the evaluated side are part of the state
+    // and must be mixed in, otherwise different nodes collide.
+    public i32 search_hash(i32 ai_color, i32 color_to_move) {
+        i64 h = (i64)this.zobrist_hash();
+        h = h * 31 + (i64)this.black_captures * 17;
+        h = h * 31 + (i64)this.white_captures * 19;
+        h = h * 31 + (i64)(this.ko_x + 1) * 23;
+        h = h * 31 + (i64)(this.ko_y + 1) * 29;
+        h = h * 31 + (i64)color_to_move * 37;
+        h = h * 31 + (i64)ai_color * 41;
+        i32 r = (i32)(h % 2147483647);
+        if (r < 0) {
+            r = 0 - r;
+        }
+        return r;
     }
 
     // Liberty weight for group value: 1 liberty = dying, 2 = danger, 3+ = safe
@@ -1368,6 +1396,35 @@ public class Board {
             }
             return this.evaluate_for(ai_color);
         }
+        // 2026-12-03 AI-07: TT probe (4-slot linear scan).
+        i32 hash = this.search_hash(ai_color, color_to_move);
+        i32 idx = 0;
+        if (hash < 0) {
+            idx = (0 - hash) % 256;
+        } else {
+            idx = hash % 256;
+        }
+        i32 probe = 0;
+        while (probe < 4) {
+            i32 slot = (idx + probe) % 256;
+            if (this.tt_hash[slot as usize] == hash && this.tt_depth[slot as usize] >= depth) {
+                i32 tt_val = this.tt_score[slot as usize];
+                i32 tt_fl = this.tt_flag[slot as usize];
+                if (tt_fl == 0) {
+                    return tt_val;
+                }
+                if (tt_fl == 1) {
+                    if (tt_val >= beta) {
+                        return tt_val;
+                    }
+                } else {
+                    if (tt_val <= alpha) {
+                        return tt_val;
+                    }
+                }
+            }
+            probe = probe + 1;
+        }
         i32[13][13] snap = {0};
         for (i32 i = 0; i < 13; i++) {
             for (i32 j = 0; j < 13; j++) {
@@ -1481,6 +1538,9 @@ public class Board {
                         }
                     }
                     if (beta <= alpha) {
+                        if (this.search_timed_out == 0) {
+                            this.tt_write(hash, depth, best, alpha_in, beta_in);
+                        }
                         return best;
                     }
                 } else {
@@ -1499,6 +1559,9 @@ public class Board {
         }
         if (!any_move) {
             best = this.evaluate_for(ai_color);
+        }
+        if (this.search_timed_out == 0) {
+            this.tt_write(hash, depth, best, alpha_in, beta_in);
         }
         return best;
     }
@@ -2136,7 +2199,9 @@ public class Board {
                         }
                     }
                     if (beta <= alpha) {
-                        this.tt_write(hash, depth, best, alpha_in, beta_in);
+                        if (this.search_timed_out == 0) {
+                            this.tt_write(hash, depth, best, alpha_in, beta_in);
+                        }
                         return best;
                     }
                 }
@@ -2145,7 +2210,9 @@ public class Board {
         if (!any_move) {
             best = this.evaluate_for(ai_color);
         }
-        this.tt_write(hash, depth, best, alpha_in, beta_in);
+        if (this.search_timed_out == 0) {
+            this.tt_write(hash, depth, best, alpha_in, beta_in);
+        }
         return best;
     }
 }
