@@ -58,6 +58,19 @@ public class Board {
     // Filled by build_liberty_map(); used ONLY for move ordering, so it is
     // never part of the position and does not need saving/restoring.
     i32[] lib_map;
+    // 2026-12-03 AI-08: reusable scratch for the hot flood fills. Ranges
+    // are pre-filled once (169) and never zeroed per node; staleness is
+    // handled by monotonic generation stamps.
+    i32[] flood_seen;
+    i32[] flood_libmark;
+    i32 flood_gen;
+    i32 flood_libgen;
+    i32[] flood_stack;
+    i32[] flood_group;
+    i32[] flood_libs;
+    i32[] ag_queue;
+    i32[] sc_cand;
+    i32[] sc_score;
     // Candidate list produced by select_children() for the CURRENT node.
     // minimax_sel copies it into a local array before recursing, because a
     // deeper node overwrites these fields.
@@ -176,6 +189,14 @@ public class Board {
         for (i32 i = 0; i < 169; i++) {
             this.lib_map.push(0);
         }
+        this.flood_seen.clear();
+        this.flood_libmark.clear();
+        for (i32 i = 0; i < 169; i++) {
+            this.flood_seen.push(0);
+            this.flood_libmark.push(0);
+        }
+        this.flood_gen = 0;
+        this.flood_libgen = 0;
         this.child_buf.clear();
         for (i32 i = 0; i < 24; i++) {
             this.child_buf.push(0);
@@ -981,80 +1002,95 @@ public class Board {
     public i32[8] analyze_groups(i32 ai_color) {
         i32[8] result = {0, 0, 0, 0, 0, 0, 0, 0};
         i32 opp = this.opponent(ai_color);
-        i32[13][13] visited = {0};
         i32[4] dxs = {0, 0, 1, -1};
         i32[4] dys = {1, -1, 0, 0};
+        // 2026-12-03 AI-08: generation-stamped scratch (fields), so this
+        // per-leaf flood no longer allocates or clears 169-cell arrays.
+        this.flood_gen = this.flood_gen + 1;
+        if (this.flood_gen > 1000000000) {
+            for (i32 i = 0; i < 169; i++) {
+                this.flood_seen[i] = 0;
+                this.flood_libmark[i] = 0;
+            }
+            this.flood_gen = 1;
+            this.flood_libgen = 0;
+        }
+        i32 gen = this.flood_gen;
 
         for (i32 x = 0; x < BOARD_SIZE; x++) {
             for (i32 y = 0; y < BOARD_SIZE; y++) {
                 i32 c = this.grid[x][y];
-                if (c == 0 || visited[x][y] == 1) {
-                    continue;
-                }
+                if (c != 0 && this.flood_seen[x * 13 + y] != gen) {
+                    this.flood_libgen = this.flood_libgen + 1;
+                    if (this.flood_libgen > 1000000000) {
+                        for (i32 i = 0; i < 169; i++) {
+                            this.flood_libmark[i] = 0;
+                        }
+                        this.flood_libgen = 1;
+                    }
+                    i32 lgen = this.flood_libgen;
+                    this.ag_queue.clear();
+                    this.ag_queue.push(x * 13 + y);
+                    this.flood_seen[x * 13 + y] = gen;
+                    i32 head = 0;
+                    i32 size = 0;
+                    i32 libs = 0;
 
-                // BFS flood fill to find group
-                i32[] qx;
-                i32[] qy;
-                qx.push(x);
-                qy.push(y);
-                visited[x][y] = 1;
-                i32 head = 0;
-                i32 size = 0;
-                i32 libs = 0;
-                i32[13][13] lib_seen = {0};
+                    while (head < this.ag_queue.len() as i32) {
+                        i32 code = this.ag_queue[head as usize];
+                        head = head + 1;
+                        size = size + 1;
+                        i32 cx = code / 13;
+                        i32 cy = code - cx * 13;
 
-                while (head < qx.len() as i32) {
-                    i32 cx = qx[head];
-                    i32 cy = qy[head];
-                    head = head + 1;
-                    size = size + 1;
-
-                    for (i32 d = 0; d < 4; d++) {
-                        i32 nx = cx + dxs[d];
-                        i32 ny = cy + dys[d];
-                        if (this.is_valid(nx, ny)) {
-                            if (this.grid[nx][ny] == 0) {
-                                if (lib_seen[nx][ny] == 0) {
-                                    lib_seen[nx][ny] = 1;
-                                    libs = libs + 1;
+                        for (i32 d = 0; d < 4; d++) {
+                            i32 nx = cx + dxs[d];
+                            i32 ny = cy + dys[d];
+                            if (this.is_valid(nx, ny)) {
+                                i32 nc2 = this.grid[nx][ny];
+                                if (nc2 == 0) {
+                                    i32 lc = nx * 13 + ny;
+                                    if (this.flood_libmark[lc] != lgen) {
+                                        this.flood_libmark[lc] = lgen;
+                                        libs = libs + 1;
+                                    }
+                                } else if (nc2 == c && this.flood_seen[nx * 13 + ny] != gen) {
+                                    this.flood_seen[nx * 13 + ny] = gen;
+                                    this.ag_queue.push(nx * 13 + ny);
                                 }
-                            } else if (this.grid[nx][ny] == c && visited[nx][ny] == 0) {
-                                visited[nx][ny] = 1;
-                                qx.push(nx);
-                                qy.push(ny);
                             }
                         }
                     }
-                }
 
-                // Calculate group value
-                f32 w = this.liberty_weight(libs);
-                i32 value = size * (w * 100.0) as i32;
-                i32 risk_w = 0;
-                if (libs == 1) {
-                    risk_w = 12000;
-                } else if (libs == 2) {
-                    risk_w = 3000;
-                } else if (libs == 3) {
-                    risk_w = 600;
-                }
-
-                if (c == ai_color) {
-                    result[0] = result[0] + value;
-                    result[6] = result[6] + risk_w;
+                    // Calculate group value
+                    f32 w = this.liberty_weight(libs);
+                    i32 value = size * (w * 100.0) as i32;
+                    i32 risk_w = 0;
                     if (libs == 1) {
-                        result[2] = result[2] + 1;
-                        if (size > result[4]) {
-                            result[4] = size;
-                        }
+                        risk_w = 12000;
+                    } else if (libs == 2) {
+                        risk_w = 3000;
+                    } else if (libs == 3) {
+                        risk_w = 600;
                     }
-                } else if (c == opp) {
-                    result[1] = result[1] + value;
-                    result[7] = result[7] + risk_w;
-                    if (libs == 1) {
-                        result[3] = result[3] + 1;
-                        if (size > result[5]) {
-                            result[5] = size;
+
+                    if (c == ai_color) {
+                        result[0] = result[0] + value;
+                        result[6] = result[6] + risk_w;
+                        if (libs == 1) {
+                            result[2] = result[2] + 1;
+                            if (size > result[4]) {
+                                result[4] = size;
+                            }
+                        }
+                    } else if (c == opp) {
+                        result[1] = result[1] + value;
+                        result[7] = result[7] + risk_w;
+                        if (libs == 1) {
+                            result[3] = result[3] + 1;
+                            if (size > result[5]) {
+                                result[5] = size;
+                            }
                         }
                     }
                 }
@@ -1068,7 +1104,6 @@ public class Board {
     //   + group value (size-weighted by liberty count)
     //   + tactical adjustment (atari detection and exchange evaluation)
     public i32 evaluate_for(i32 ai_color) {
-        debug_log_i32(3, "EVAL", "ai_color", ai_color);
         i32 opp = this.opponent(ai_color);
         // L1 terminal + L2 quota (2026-11-05): the asymmetric targets are
         // black 6 / white 5. Without terminal awareness the search cannot
@@ -1222,7 +1257,6 @@ public class Board {
                 }
             }
         }
-        debug_log_i32(3, "EVAL", "score", score);
         return score;
     }
 
@@ -1262,33 +1296,45 @@ public class Board {
 
     // Per-stone liberty counts. Flood-fills every group once and writes the
     // group's liberty count into lib_map for each of its stones.
-    // Uses a stamp trick so the "seen liberty" array never has to be cleared.
+    // 2026-12-03 AI-08: scratch is reused across calls (fields) and
+    // staleness is handled by generation stamps, so this function no
+    // longer allocates or clears 169-cell arrays per search node.
+    // lib_map is only read for stone cells by select_children, so empty
+    // cells are not cleared every call either.
     public void build_liberty_map() {
-        i32[169] seen = {0};
-        i32[169] mark = {0};
         i32[4] dxs = {0, 0, 1, -1};
         i32[4] dys = {1, -1, 0, 0};
-        i32[] stack;
-        i32[] group;
-        i32[] libs;
-        i32 stamp = 0;
-        for (i32 i = 0; i < 169; i++) {
-            this.lib_map[i] = 0;
+        this.flood_gen = this.flood_gen + 1;
+        if (this.flood_gen > 1000000000) {
+            for (i32 i = 0; i < 169; i++) {
+                this.flood_seen[i] = 0;
+                this.flood_libmark[i] = 0;
+            }
+            this.flood_gen = 1;
+            this.flood_libgen = 0;
         }
+        i32 gen = this.flood_gen;
         for (i32 sx = 0; sx < 13; sx++) {
             for (i32 sy = 0; sy < 13; sy++) {
                 i32 c0 = this.grid[sx][sy];
-                if (c0 != 0 && seen[sx * 13 + sy] == 0) {
-                    stamp = stamp + 1;
-                    stack.clear();
-                    group.clear();
-                    libs.clear();
-                    stack.push(sx * 13 + sy);
-                    seen[sx * 13 + sy] = 1;
-                    while (stack.len() > (usize)0) {
-                        i32 code = stack[stack.len() - (usize)1];
-                        stack.truncate(stack.len() - (usize)1);
-                        group.push(code);
+                if (c0 != 0 && this.flood_seen[sx * 13 + sy] != gen) {
+                    this.flood_libgen = this.flood_libgen + 1;
+                    if (this.flood_libgen > 1000000000) {
+                        for (i32 i = 0; i < 169; i++) {
+                            this.flood_libmark[i] = 0;
+                        }
+                        this.flood_libgen = 1;
+                    }
+                    i32 lgen = this.flood_libgen;
+                    this.flood_stack.clear();
+                    this.flood_group.clear();
+                    this.flood_libs.clear();
+                    this.flood_stack.push(sx * 13 + sy);
+                    this.flood_seen[sx * 13 + sy] = gen;
+                    while (this.flood_stack.len() > (usize)0) {
+                        i32 code = this.flood_stack[this.flood_stack.len() - (usize)1];
+                        this.flood_stack.truncate(this.flood_stack.len() - (usize)1);
+                        this.flood_group.push(code);
                         i32 cx = code / 13;
                         i32 cy = code - cx * 13;
                         for (i32 d = 0; d < 4; d++) {
@@ -1298,20 +1344,20 @@ public class Board {
                                 i32 nc = this.grid[nx][ny];
                                 if (nc == 0) {
                                     i32 lc = nx * 13 + ny;
-                                    if (mark[lc] != stamp) {
-                                        mark[lc] = stamp;
-                                        libs.push(lc);
+                                    if (this.flood_libmark[lc] != lgen) {
+                                        this.flood_libmark[lc] = lgen;
+                                        this.flood_libs.push(lc);
                                     }
-                                } else if (nc == c0 && seen[nx * 13 + ny] == 0) {
-                                    seen[nx * 13 + ny] = 1;
-                                    stack.push(nx * 13 + ny);
+                                } else if (nc == c0 && this.flood_seen[nx * 13 + ny] != gen) {
+                                    this.flood_seen[nx * 13 + ny] = gen;
+                                    this.flood_stack.push(nx * 13 + ny);
                                 }
                             }
                         }
                     }
-                    i32 nl = libs.len() as i32;
-                    for (i32 gi = 0; gi < group.len(); gi++) {
-                        this.lib_map[group[gi] as usize] = nl;
+                    i32 nl = this.flood_libs.len() as i32;
+                    for (i32 gi = 0; gi < this.flood_group.len(); gi++) {
+                        this.lib_map[this.flood_group[gi] as usize] = nl;
                     }
                 }
             }
@@ -1323,8 +1369,10 @@ public class Board {
     // then rescue an own group in atari, then normal contact plays.
     // Ranking only -- legality is still enforced by the search itself.
     public void select_children(i32 color, i32 width) {
-        i32[] cand;
-        i32[] sc;
+        // 2026-12-03 AI-08: reuse scratch vectors instead of allocating
+        // fresh ones at every search node.
+        this.sc_cand.clear();
+        this.sc_score.clear();
         i32[4] dxs = {0, 0, 1, -1};
         i32[4] dys = {1, -1, 0, 0};
         this.child_n = 0;
@@ -1378,13 +1426,13 @@ public class Board {
                             ddy = 0 - ddy;
                         }
                         score = score + (12 - ddx - ddy) * 2;
-                        cand.push(x * 13 + y);
-                        sc.push(score);
+                        this.sc_cand.push(x * 13 + y);
+                        this.sc_score.push(score);
                     }
                 }
             }
         }
-        i32 n_all = cand.len() as i32;
+        i32 n_all = this.sc_cand.len() as i32;
         i32 cap_n = width;
         if (cap_n > 24) {
             cap_n = 24;
@@ -1396,15 +1444,15 @@ public class Board {
             i32 bi = -1;
             i32 bv = -999999;
             for (i32 i = 0; i < n_all; i++) {
-                if (sc[i] > bv) {
-                    bv = sc[i];
+                if (this.sc_score[i as usize] > bv) {
+                    bv = this.sc_score[i as usize];
                     bi = i;
                 }
             }
             if (bi >= 0) {
-                this.child_buf[this.child_n] = cand[bi];
+                this.child_buf[this.child_n] = this.sc_cand[bi as usize];
                 this.child_n = this.child_n + 1;
-                sc[bi] = -999999;
+                this.sc_score[bi as usize] = -999999;
             }
         }
     }
