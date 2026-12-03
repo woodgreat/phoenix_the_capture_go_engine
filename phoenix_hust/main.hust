@@ -157,7 +157,7 @@ void main() {
     bool show_board_flag = false;
     i32 startup_level = 1;
     if (arg1 == "--version") {
-        println!("phoenix 0.3.23.20261203193918");
+        println!("phoenix 0.3.24.20261203203907");
         return;
     }
     if (arg1 == "--help") {
@@ -231,6 +231,8 @@ void main() {
     AIWrapper ai = create_ai(ai_level);
     // 2026-12-02 AI-17: root near-best randomness (0 = deterministic).
     i32 ai_variety = 30;
+    // 2026-12-03 AI-18: optional fixed RNG seed (-1 = time seed).
+    i32 ai_seed = -1;
     
     // 2026-11-03: Capture targets (black needs 6, white needs 5)
 
@@ -367,7 +369,7 @@ void main() {
         } else if (cmd == "name") {
             println!("={}Phoenix, Wood Capture Go Engine", p);
         } else if (cmd == "version") {
-            println!("={}0.3.23.20261203193918", p);
+            println!("={}0.3.24.20261203203907", p);
         } else if (cmd == "known_command") {
             String k = "false";
             // 2026-11-12: keep this list identical to list_commands.
@@ -397,6 +399,7 @@ void main() {
                 || a1 == "set_ai_level_black" || a1 == "salb"
                 || a1 == "set_ai_level_white" || a1 == "salw"
                 || a1 == "set_ai_variety" || a1 == "sav"
+                || a1 == "set_ai_seed" || a1 == "sas"
                 || a1 == "help" || a1 == "h" || a1 == "ls") {
                 k = "true";
             }
@@ -450,6 +453,7 @@ void main() {
             println!("  set ai <n>, set ai level <n>  - legacy alias for sala");
             println!("  print_ai_level, pal, wood_ai_level - show levels; pal <n> sets both");
             println!("  set_ai_variety <0-100>, sav   - variety: 0 deterministic, 100 widest");
+            println!("  set_ai_seed <n>, sas          - fixed RNG seed; -1 = time seed");
             println!("");
             println!("Export:");
             println!("  export_sgf, es                - write standard SGF");
@@ -514,6 +518,8 @@ void main() {
             println!("set_ai_level_white");
             println!("set_ai_variety");
             println!("sav");
+            println!("set_ai_seed");
+            println!("sas");
             println!("help");
             println!("h");
             println!("ls");
@@ -1022,6 +1028,18 @@ void main() {
                 ai_variety = nv;
                 println!("={}{}", p, ai_variety);
             }
+        } else if (cmd == "set_ai_seed" || cmd == "sas") {
+            // 2026-12-03 AI-18: fixed RNG seed; negative = time seed.
+            if (a1 == "") {
+                println!("={}{}", p, ai_seed);
+            } else {
+                i32 ns = str_to_i32(a1.clone());
+                if (ns < 0) {
+                    ns = -1;
+                }
+                ai_seed = ns;
+                println!("={}{}", p, ai_seed);
+            }
         } else if (cmd == "genmove") {
             // genmove <color>: level-1 AI (greedy capture / random)
             // 2026-11-16: color tokens are case-insensitive.
@@ -1044,6 +1062,8 @@ void main() {
                 // 2026-11-03: Use separate AI objects for black and white
                 // 2026-12-02 AI-15: pass the variety knob into the search.
                 b.set_search_variety(ai_variety);
+                // 2026-12-03 AI-18: propagate the optional fixed seed.
+                b.set_seed_fixed(ai_seed);
                 // 2026-12-03 AI-13/AI-14: L4 is enabled at every level.
                 // LV1-LV9 use DIV=20; LV10 uses DIV=40 (half weight) after
                 // A/B against the 0.3.21 gating: 30:13 (69.8%) for DIV=40

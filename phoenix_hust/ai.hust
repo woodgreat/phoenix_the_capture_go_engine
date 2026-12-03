@@ -159,7 +159,7 @@ public class Level1 implements MoveGenerator {
         b2.copy_from(board);
         // 2026-11-09: unified compute ladder -- every level runs the same
         // selective search; only time budget / depth / width differ.
-        i32 enc = b2.search_root_timed(color, 24, 2, 18, 10, 20, 0);
+        i32 enc = b2.search_root_timed(color, 24, 2, 18, 10, 20, 15);
         if (enc < 0) {
             // Wood rules forbid passing: fall back to any legal point.
             enc = b2.any_legal_move(color);
@@ -322,7 +322,7 @@ public class Level2 implements MoveGenerator {
         b2.copy_from(board);
         // 2026-11-09: unified compute ladder -- every level runs the same
         // selective search; only time budget / depth / width differ.
-        i32 enc = b2.search_root_timed(color, 32, 2, 20, 20, 20, 0);
+        i32 enc = b2.search_root_timed(color, 32, 2, 20, 20, 20, 15);
         if (enc < 0) {
             // Wood rules forbid passing: fall back to any legal point.
             enc = b2.any_legal_move(color);
@@ -370,7 +370,7 @@ public class Level3 implements MoveGenerator {
         b2.copy_from(board);
         // 2026-11-09: unified compute ladder -- every level runs the same
         // selective search; only time budget / depth / width differ.
-        i32 enc = b2.search_root_timed(color, 24, 3, 14, 50, 20, 0);
+        i32 enc = b2.search_root_timed(color, 24, 3, 14, 50, 20, 10);
         if (enc < 0) {
             // Wood rules forbid passing: fall back to any legal point.
             enc = b2.any_legal_move(color);
@@ -419,7 +419,7 @@ public class Level4 implements MoveGenerator {
         b2.copy_from(board);
         // 2026-11-09: unified compute ladder -- every level runs the same
         // selective search; only time budget / depth / width differ.
-        i32 enc = b2.search_root_timed(color, 28, 3, 16, 80, 20, 0);
+        i32 enc = b2.search_root_timed(color, 28, 3, 16, 80, 20, 10);
         if (enc < 0) {
             // Wood rules forbid passing: fall back to any legal point.
             enc = b2.any_legal_move(color);
@@ -469,7 +469,7 @@ public class Level5 implements MoveGenerator {
         b2.copy_from(board);
         // 2026-11-09: unified compute ladder -- every level runs the same
         // selective search; only time budget / depth / width differ.
-        i32 enc = b2.search_root_timed(color, 16, 4, 12, 120, 20, 0);
+        i32 enc = b2.search_root_timed(color, 16, 4, 12, 120, 20, 6);
         if (enc < 0) {
             // Wood rules forbid passing: fall back to any legal point.
             enc = b2.any_legal_move(color);
@@ -518,7 +518,7 @@ public class Level6 implements MoveGenerator {
         b2.copy_from(board);
         // 2026-11-09: unified compute ladder -- every level runs the same
         // selective search; only time budget / depth / width differ.
-        i32 enc = b2.search_root_timed(color, 24, 5, 12, 200, 20, 0);
+        i32 enc = b2.search_root_timed(color, 24, 5, 12, 200, 20, 6);
         if (enc < 0) {
             // Wood rules forbid passing: fall back to any legal point.
             enc = b2.any_legal_move(color);
@@ -568,7 +568,7 @@ public class Level7 implements MoveGenerator {
         b2.copy_from(board);
         // 2026-11-09: unified compute ladder -- every level runs the same
         // selective search; only time budget / depth / width differ.
-        i32 enc = b2.search_root_timed(color, 28, 4, 14, 350, 20, 0);
+        i32 enc = b2.search_root_timed(color, 28, 4, 14, 350, 20, 3);
         if (enc < 0) {
             // Wood rules forbid passing: fall back to any legal point.
             enc = b2.any_legal_move(color);
@@ -615,7 +615,7 @@ public class Level8 implements MoveGenerator {
         b2.copy_from(board);
         // 2026-11-09: unified compute ladder -- every level runs the same
         // selective search; only time budget / depth / width differ.
-        i32 enc = b2.search_root_timed(color, 36, 4, 16, 600, 20, 0);
+        i32 enc = b2.search_root_timed(color, 36, 4, 16, 600, 20, 2);
         if (enc < 0) {
             // Wood rules forbid passing: fall back to any legal point.
             enc = b2.any_legal_move(color);

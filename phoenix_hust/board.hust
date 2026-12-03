@@ -45,8 +45,13 @@ public class Board {
     // Move counter (placement moves only, opening setup not counted)
     i32 move_count;
 
-    // Pseudo-random seed for AI move selection (LCG)
+    // Pseudo-random seed for AI move selection (xorshift32)
     i32 rng_seed;
+    // 2026-12-03 AI-18: optional fixed seed (-1 = time seed). When
+    // >= 0, rand_below derives a deterministic stream from it, and
+    // copy_from() carries the value so genmove's scratch board uses it.
+    i32 seed_fixed;
+    i32 rand_counter;
 
     // Search node budget (Step 12): minimax counts visited nodes and
     // bails out to the static evaluation once the budget is spent.
@@ -148,6 +153,11 @@ public class Board {
         // 2026-11-05: fully-qualified Rust path (Hust B1 workaround) because
         // hust 0.3.9 does not emit the `use RUST.time.SystemTime` line.
         this.rng_seed = (i32)(std::time::SystemTime::now().duration_since(std::time::SystemTime::UNIX_EPOCH).unwrap().as_nanos() % 2147483647);
+        if (this.rng_seed == 0) {
+            this.rng_seed = 1;
+        }
+        this.seed_fixed = -1;
+        this.rand_counter = 0;
         this.search_nodes = 0;
         this.search_budget = 300000;
         this.child_n = 0;
@@ -230,6 +240,11 @@ public class Board {
         // constructor.  Copying the source seed would make every AI decision
         // deterministic (same seed -> same rand_below sequence), which is
         // exactly the LV7-LV10 homogenization bug we are fixing.
+        // 2026-12-03 AI-18: the optional fixed seed IS copied (opt-in
+        // determinism for tests/replays); rand_counter restarts so the
+        // first random draw matches across runs.
+        this.seed_fixed = src.seed_fixed;
+        this.rand_counter = src.rand_counter;
         this.search_nodes = src.search_nodes;
         this.search_budget = src.search_budget;
         this.child_n = src.child_n;
@@ -885,15 +900,31 @@ public class Board {
         if (n <= 0) {
             return 0;
         }
-        i64 s = (i64)this.rng_seed * 1103515245 + 12345;
-        i64 t = s >> 16;
-        i64 t2 = t & 32767;
-        this.rng_seed = (i32)t2;
-        i32 v = this.rng_seed;
+        // 2026-12-03 AI-18: xorshift32 replaces the 15-bit LCG.
+        // seed_fixed >= 0 gives a deterministic stream (tests/replays).
+        i32 x = this.rng_seed;
+        if (this.seed_fixed >= 0) {
+            x = this.seed_fixed + this.rand_counter;
+            this.rand_counter = this.rand_counter + 1;
+        }
+        if (x == 0) {
+            x = 1;
+        }
+        x = x ^ (x << 13);
+        x = x ^ (x >> 17);
+        x = x ^ (x << 5);
+        this.rng_seed = x;
+        i32 v = x;
         if (v < 0) {
-            v = -v;
+            v = 0 - v;
         }
         return v % n;
+    }
+
+    // 2026-12-03 AI-18: optional fixed random seed (-1 = time seed).
+    public void set_seed_fixed(i32 v) {
+        this.seed_fixed = v;
+        this.rand_counter = 0;
     }
 
 
