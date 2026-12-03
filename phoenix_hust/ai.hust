@@ -469,7 +469,7 @@ public class Level5 implements MoveGenerator {
         b2.copy_from(board);
         // 2026-11-09: unified compute ladder -- every level runs the same
         // selective search; only time budget / depth / width differ.
-        i32 enc = b2.search_root_timed(color, 32, 3, 18, 120, 20, 0);
+        i32 enc = b2.search_root_timed(color, 16, 4, 12, 120, 20, 0);
         if (enc < 0) {
             // Wood rules forbid passing: fall back to any legal point.
             enc = b2.any_legal_move(color);
@@ -518,7 +518,7 @@ public class Level6 implements MoveGenerator {
         b2.copy_from(board);
         // 2026-11-09: unified compute ladder -- every level runs the same
         // selective search; only time budget / depth / width differ.
-        i32 enc = b2.search_root_timed(color, 24, 4, 12, 200, 20, 0);
+        i32 enc = b2.search_root_timed(color, 24, 5, 12, 200, 20, 0);
         if (enc < 0) {
             // Wood rules forbid passing: fall back to any legal point.
             enc = b2.any_legal_move(color);
