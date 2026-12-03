@@ -1066,6 +1066,9 @@ public class Board {
                     i32 head = 0;
                     i32 size = 0;
                     i32 libs = 0;
+                    // 2026-12-04 AI-12: remember the (only) liberty point so
+                    // a delayed-recapture stone can be recognised below.
+                    i32 only_lib = -1;
 
                     while (head < this.ag_queue.len() as i32) {
                         i32 code = this.ag_queue[head as usize];
@@ -1084,6 +1087,9 @@ public class Board {
                                     if (this.flood_libmark[lc] != lgen) {
                                         this.flood_libmark[lc] = lgen;
                                         libs = libs + 1;
+                                        if (libs == 1) {
+                                            only_lib = lc;
+                                        }
                                     }
                                 } else if (nc2 == c && this.flood_seen[nx * 13 + ny] != gen) {
                                     this.flood_seen[nx * 13 + ny] = gen;
@@ -1093,22 +1099,40 @@ public class Board {
                         }
                     }
 
+                    // 2026-12-04 AI-12: a single stone whose only liberty is
+                    // the rule-level ko point cannot be captured next move
+                    // (single-stone recapture there is forbidden). Capture Go
+                    // has no ko fight -- only delayed capture and sacrifice
+                    // trades -- so do not score this stone as an atari group;
+                    // treat it like a 2-liberty group and let the search
+                    // resolve the exchange.
+                    bool recapture_delayed = false;
+                    if (libs == 1 && size == 1 && this.ko_x >= 0) {
+                        if (only_lib == this.ko_x * 13 + this.ko_y) {
+                            recapture_delayed = true;
+                        }
+                    }
+                    i32 eff_libs = libs;
+                    if (recapture_delayed) {
+                        eff_libs = 2;
+                    }
+
                     // Calculate group value
-                    f32 w = this.liberty_weight(libs);
+                    f32 w = this.liberty_weight(eff_libs);
                     i32 value = size * (w * 100.0) as i32;
                     i32 risk_w = 0;
-                    if (libs == 1) {
+                    if (eff_libs == 1) {
                         risk_w = 12000;
-                    } else if (libs == 2) {
+                    } else if (eff_libs == 2) {
                         risk_w = 3000;
-                    } else if (libs == 3) {
+                    } else if (eff_libs == 3) {
                         risk_w = 600;
                     }
 
                     if (c == ai_color) {
                         result[0] = result[0] + value;
                         result[6] = result[6] + risk_w;
-                        if (libs == 1) {
+                        if (eff_libs == 1) {
                             result[2] = result[2] + 1;
                             if (size > result[4]) {
                                 result[4] = size;
@@ -1117,7 +1141,7 @@ public class Board {
                     } else if (c == opp) {
                         result[1] = result[1] + value;
                         result[7] = result[7] + risk_w;
-                        if (libs == 1) {
+                        if (eff_libs == 1) {
                             result[3] = result[3] + 1;
                             if (size > result[5]) {
                                 result[5] = size;
