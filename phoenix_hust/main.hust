@@ -157,7 +157,7 @@ void main() {
     bool show_board_flag = false;
     i32 startup_level = 1;
     if (arg1 == "--version") {
-        println!("phoenix 0.3.26.20261204000755");
+        println!("phoenix 0.3.27.20261204080156");
         return;
     }
     if (arg1 == "--help") {
@@ -369,7 +369,7 @@ void main() {
         } else if (cmd == "name") {
             println!("={}Phoenix, Wood Capture Go Engine", p);
         } else if (cmd == "version") {
-            println!("={}0.3.26.20261204000755", p);
+            println!("={}0.3.27.20261204080156", p);
         } else if (cmd == "known_command") {
             String k = "false";
             // 2026-11-12: keep this list identical to list_commands.
@@ -1079,6 +1079,8 @@ void main() {
                     }
                 }
                 b.set_l4_div(l4_div);
+                // 2026-12-04 AI-13 L3: zone-score experiment (0.3.27).
+                b.set_l3_scale(10);
                 i32 lx = 0;
                 i32 ly = 0;
                 if (color == 1) {

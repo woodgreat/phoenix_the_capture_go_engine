@@ -1,0 +1,87 @@
+// test_zone_light.hust - AI-13 L3 lightweight zone score (v1)
+//
+// v1 formula (develop_guide 41.29): per group,
+//   value = (size + 2*exclusive_libs) * tension(shared_libs)
+// summed side-relative. Eyes cancel in the difference and are not counted.
+//
+// Reference values from the old Evaluate.zone_score:
+//   A (1v1, one shared liberty)   black 15
+//   B (symmetric)                 black 0
+//   C (1v1, two shared liberties) black 6
+//   D (two groups vs one)         old 8, v1 22 (known approximation)
+//
+// Source language policy: ASCII only.
+
+use board;
+
+void check(bool cond, &str name) {
+    if (cond) {
+        println!("  [PASS] {}", name);
+    } else {
+        println!("  [FAIL] {}", name);
+    }
+}
+
+Board blank_board() {
+    Board b = new Board();
+    for (i32 x = 0; x < 13; x++) {
+        for (i32 y = 0; y < 13; y++) {
+            b.set(x, y, 0);
+        }
+    }
+    return b;
+}
+
+void main() {
+    println!("=== L3 lightweight zone score tests (v1) ===");
+
+    // A: black (6,4)(6,5) vs white (6,7); one shared liberty (6,6).
+    Board a = blank_board();
+    a.place_raw(6, 4, 1);
+    a.place_raw(6, 5, 1);
+    a.place_raw(6, 7, 2);
+    i32[9] ga = a.analyze_groups(1);
+    i32[9] gaw = a.analyze_groups(2);
+    check(ga[8] == 15, "A: black zone score 15 (matches old)");
+    check(gaw[8] == -15, "A: white view mirrors to -15");
+
+    // B: mirror position (6,5) black vs (6,7) white; one shared liberty.
+    Board b = blank_board();
+    b.place_raw(6, 5, 1);
+    b.place_raw(6, 7, 2);
+    i32[9] gb = b.analyze_groups(1);
+    check(gb[8] == 0, "B: symmetric zone scores 0");
+
+    // C: black (5,5)(6,5)(6,4) vs white (5,7)(6,7); two shared liberties.
+    Board c = blank_board();
+    c.place_raw(5, 5, 1);
+    c.place_raw(6, 5, 1);
+    c.place_raw(6, 4, 1);
+    c.place_raw(5, 7, 2);
+    c.place_raw(6, 7, 2);
+    i32[9] gc = c.analyze_groups(1);
+    check(gc[8] == 6, "C: black zone score 6 (matches old)");
+
+    // D: two black groups (4,6)(8,6) vs white group (6,6)(6,7).
+    // The old zone aggregation gives 8; v1 per-group gives 22.
+    Board d = blank_board();
+    d.place_raw(4, 6, 1);
+    d.place_raw(8, 6, 1);
+    d.place_raw(6, 6, 2);
+    d.place_raw(6, 7, 2);
+    i32[9] gd = d.analyze_groups(1);
+    check(gd[8] == 22, "D: v1 known value 22 (old gives 8)");
+
+    // No zone: two isolated stones with no shared liberty.
+    Board n = blank_board();
+    n.place_raw(0, 0, 1);
+    n.place_raw(12, 12, 2);
+    i32[9] gn = n.analyze_groups(1);
+    check(gn[8] == 0, "no hot zone scores 0");
+
+    // evaluate_for adds raw * l3_scale.
+    i32 e0 = a.evaluate_for(1);
+    a.set_l3_scale(1);
+    i32 e1 = a.evaluate_for(1);
+    check(e1 - e0 == 15, "evaluate_for adds zone raw x scale");
+}

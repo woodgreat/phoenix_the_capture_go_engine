@@ -95,6 +95,9 @@ public class Board {
     // 2026-12-03 AI-13: L4 liberty-risk divisor (0 = disabled).
     i32 l4_div;
 
+    // 2026-12-04 AI-13 L3: zone-score multiplier (0 = disabled).
+    i32 l3_scale;
+
     // Simple ko: point of the last single-stone capture (-1 = no ko).
     // The side to move may not capture exactly one stone at this point
     // (immediate recapture would repeat the position).
@@ -166,6 +169,7 @@ public class Board {
         this.search_timed_out = 0;
         this.search_variety = 0;
         this.l4_div = L4_DIV;
+        this.l3_scale = 0;
         this.capture_history_len = 0;
         // Initialize TT arrays (2026-10-10)
         this.init_search_tables();
@@ -253,6 +257,7 @@ public class Board {
         this.search_timed_out = src.search_timed_out;
         this.search_variety = src.search_variety;
         this.l4_div = src.l4_div;
+        this.l3_scale = src.l3_scale;
         this.ko_x = src.ko_x;
         this.ko_y = src.ko_y;
         this.game_over_state = src.game_over_state;
@@ -889,6 +894,15 @@ public class Board {
         }
     }
 
+    // 2026-12-04 AI-13 L3: zone-score multiplier (0 = disabled).
+    public void set_l3_scale(i32 v) {
+        if (v < 0) {
+            this.l3_scale = 0;
+        } else {
+            this.l3_scale = v;
+        }
+    }
+
     // Ko-point query for the AI layer (ko_x/ko_y stay private)
     public bool is_ko_point(i32 x, i32 y) {
         return x == this.ko_x && y == this.ko_y;
@@ -1025,13 +1039,14 @@ public class Board {
     //   my_total_value, opp_total_value: sum of size * liberty_weight
     //   my_atari_count, opp_atari_count: number of groups in atari (1 liberty)
     //   my_atari_max_size, opp_atari_max_size: largest atari group size
-    // Analyze all groups on board. Returns i32[8] array:
+    // Analyze all groups on board. Returns i32[9] array:
     //   [0] = my_total_value, [1] = opp_total_value
     //   [2] = my_atari_count, [3] = opp_atari_count
     //   [4] = my_atari_max_size, [5] = opp_atari_max_size
     //   [6] = my_liberty_risk (L4), [7] = opp_liberty_risk (L4)
-    public i32[8] analyze_groups(i32 ai_color) {
-        i32[8] result = {0, 0, 0, 0, 0, 0, 0, 0};
+    //   [8] = side-relative L3 zone score (raw; see §41.29)
+    public i32[9] analyze_groups(i32 ai_color) {
+        i32[9] result = {0, 0, 0, 0, 0, 0, 0, 0, 0};
         i32 opp = this.opponent(ai_color);
         i32[4] dxs = {0, 0, 1, -1};
         i32[4] dys = {1, -1, 0, 0};
@@ -1066,6 +1081,13 @@ public class Board {
                     i32 head = 0;
                     i32 size = 0;
                     i32 libs = 0;
+                    // 2026-12-04 AI-13 L3: contested vs exclusive liberties.
+                    i32 shared_libs = 0;
+                    i32 exclusive_libs = 0;
+                    i32 enemy = 1;
+                    if (c == 1) {
+                        enemy = 2;
+                    }
                     // 2026-12-04 AI-12: remember the (only) liberty point so
                     // a delayed-recapture stone can be recognised below.
                     i32 only_lib = -1;
@@ -1089,6 +1111,25 @@ public class Board {
                                         libs = libs + 1;
                                         if (libs == 1) {
                                             only_lib = lc;
+                                        }
+                                        // 2026-12-04 AI-13 L3: a liberty
+                                        // touched by an enemy stone is
+                                        // contested (shared); otherwise it
+                                        // is exclusive to this group.
+                                        bool contested = false;
+                                        for (i32 d2 = 0; d2 < 4; d2++) {
+                                            i32 ex = nx + dxs[d2];
+                                            i32 ey = ny + dys[d2];
+                                            if (this.is_valid(ex, ey)) {
+                                                if (this.grid[ex][ey] == enemy) {
+                                                    contested = true;
+                                                }
+                                            }
+                                        }
+                                        if (contested) {
+                                            shared_libs = shared_libs + 1;
+                                        } else {
+                                            exclusive_libs = exclusive_libs + 1;
                                         }
                                     }
                                 } else if (nc2 == c && this.flood_seen[nx * 13 + ny] != gen) {
@@ -1147,6 +1188,26 @@ public class Board {
                                 result[5] = size;
                             }
                         }
+                    }
+
+                    // 2026-12-04 AI-13 L3: per-group zone value (v1, see
+                    // §41.29). Eyes cancel in the side-relative difference,
+                    // so they are not counted. A group with no contested
+                    // liberty is not in a hot zone and contributes nothing.
+                    i32 zone_val = 0;
+                    if (shared_libs > 0) {
+                        i32 tension = 1;
+                        if (shared_libs == 1) {
+                            tension = 3;
+                        } else if (shared_libs == 2) {
+                            tension = 2;
+                        }
+                        zone_val = (size + exclusive_libs * 2) * tension;
+                    }
+                    if (c == ai_color) {
+                        result[8] = result[8] + zone_val;
+                    } else if (c == opp) {
+                        result[8] = result[8] - zone_val;
                     }
                 }
             }
@@ -1221,7 +1282,7 @@ public class Board {
         i32 conn = this.count_connection_strength(ai_color) - this.count_connection_strength(opp);
 
         // Group analysis for tactical evaluation
-        i32[8] gres = this.analyze_groups(ai_color);
+        i32[9] gres = this.analyze_groups(ai_color);
         i32 my_gval = gres[0];
         i32 opp_gval = gres[1];
         i32 my_atari_cnt = gres[2];
@@ -1234,6 +1295,8 @@ public class Board {
         if (this.l4_div > 0) {
             l4 = (opp_risk - my_risk) / this.l4_div;
         }
+        // 2026-12-04 AI-13 L3: zone score, raw × scale (0 = disabled).
+        i32 l3 = gres[8] * this.l3_scale;
 
         // Tactical adjustment:
         // - Own group in atari: penalty proportional to size (but not absolute - may trade)
@@ -1262,7 +1325,9 @@ public class Board {
              + (my_gval - opp_gval) / 10 + tactical
              // 2026-12-03 AI-13: L4 liberty-risk layer (same flood fill
              // as analyze_groups, so no extra node cost).
-             + l4;
+             + l4
+             // 2026-12-04 AI-13 L3: zone score (raw × scale, 0 = off).
+             + l3;
         // L2 quota weighting: proximity to my target is good; proximity of the
         // opponent to their target is slightly more dangerous (defence bias).
         // 2026-11-05: weights kept in the same order of magnitude as the

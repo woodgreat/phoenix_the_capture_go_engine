@@ -19,7 +19,7 @@ void main() {
     b.print_board();
     
     // 检查 analyze_groups
-    i32[8] gres = b.analyze_groups(1);
+    i32[9] gres = b.analyze_groups(1);
     i32 my_atari_cnt = gres[2];
     i32 my_atari_max = gres[4];
     

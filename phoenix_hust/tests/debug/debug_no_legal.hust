@@ -70,12 +70,12 @@ void main() {
     println!("Total legal moves for White: {}", legal_count);
     
     // 检查白方是否有 atari
-    i32[8] gres = b.analyze_groups(2);
+    i32[9] gres = b.analyze_groups(2);
     println!("\nWhite atari count: {}", gres[2]);
     println!("White atari max size: {}", gres[4]);
     
     // 检查黑方是否有 atari
-    i32[8] gres_b = b.analyze_groups(1);
+    i32[9] gres_b = b.analyze_groups(1);
     println!("Black atari count: {}", gres_b[2]);
     println!("Black atari max size: {}", gres_b[4]);
 }

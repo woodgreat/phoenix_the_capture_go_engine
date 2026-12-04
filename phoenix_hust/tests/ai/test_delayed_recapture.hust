@@ -49,7 +49,7 @@ void main() {
     // With the rule point in force: the delayed-recapture stone counts as
     // a 2-liberty group. Other groups on this board contribute 600+600+600
     // risk, so the total is 3000 + 1800 = 4800, and no group is in atari.
-    i32[8] gb = b.analyze_groups(1);
+    i32[9] gb = b.analyze_groups(1);
     println!("black view: atari_cnt={} atari_max={} risk={}", gb[2], gb[4], gb[6]);
     if (gb[2] == 0 && gb[6] == 4800) {
         println!("[PASS] delayed-recapture stone not counted as atari, 2-liberty risk applied");
@@ -57,7 +57,7 @@ void main() {
         println!("[FAIL] delayed-recapture stone still scored as atari (cnt={}, risk={})", gb[2], gb[6]);
     }
 
-    i32[8] gw = b.analyze_groups(2);
+    i32[9] gw = b.analyze_groups(2);
     println!("white view: opp_atari_cnt={} opp_risk={}", gw[3], gw[7]);
     if (gw[3] == 0 && gw[7] == 4800) {
         println!("[PASS] white gets no atari bonus for the delayed-recapture stone");
@@ -69,7 +69,7 @@ void main() {
     // normal 1-liberty group again: risk 12000 + 1800, atari count 1.
     b.ko_x = -1;
     b.ko_y = -1;
-    i32[8] gc = b.analyze_groups(1);
+    i32[9] gc = b.analyze_groups(1);
     println!("control (no rule point): atari_cnt={} risk={}", gc[2], gc[6]);
     if (gc[2] == 1 && gc[6] == 13800) {
         println!("[PASS] without the rule point the stone is scored as atari again");
