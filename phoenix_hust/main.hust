@@ -157,7 +157,7 @@ void main() {
     bool show_board_flag = false;
     i32 startup_level = 1;
     if (arg1 == "--version") {
-        println!("phoenix 0.3.28.20261223155014");
+        println!("phoenix 0.3.29.20261223214954");
         return;
     }
     if (arg1 == "--help") {
@@ -369,7 +369,7 @@ void main() {
         } else if (cmd == "name") {
             println!("={}Phoenix, Wood Capture Go Engine", p);
         } else if (cmd == "version") {
-            println!("={}0.3.28.20261223155014", p);
+            println!("={}0.3.29.20261223214954", p);
         } else if (cmd == "known_command") {
             String k = "false";
             // 2026-11-12: keep this list identical to list_commands.
@@ -1065,19 +1065,10 @@ void main() {
                 // 2026-12-03 AI-18: propagate the optional fixed seed.
                 b.set_seed_fixed(ai_seed);
                 // 2026-12-03 AI-13/AI-14: L4 is enabled at every level.
-                // LV1-LV9 use DIV=20; LV10 uses DIV=40 (half weight) after
-                // A/B against the 0.3.21 gating: 30:13 (69.8%) for DIV=40
-                // vs no L4, so LV10 now runs a reduced-strength L4.
+                // 2026-12-23 AI-24: LV10 adopts the LV9 algorithm (full L4,
+                // DIV=20) and LV9 widths with a 1.9s/move cap; the old
+                // LV10-only DIV=40 half L4 weight is removed.
                 i32 l4_div = 20;
-                if (color == 1) {
-                    if (ai_level_black >= 10) {
-                        l4_div = 40;
-                    }
-                } else {
-                    if (ai_level_white >= 10) {
-                        l4_div = 40;
-                    }
-                }
                 b.set_l4_div(l4_div);
                 // 2026-12-04 AI-13 L3: zone-score experiment (0.3.27).
                 b.set_l3_scale(10);

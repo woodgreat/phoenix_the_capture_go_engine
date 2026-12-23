@@ -686,7 +686,9 @@ public class Level9 implements MoveGenerator {
     }
 }
 
-// Level 10: selective alpha-beta, depth 4 plies after the root, 20-wide.
+// Level 10 (2026-12-23 AI-24): adopts the LV9 algorithm (same root/child
+// widths, depth 5, full L4 DIV=20) with a 1900 ms per-move budget cap
+// (<= 2s), replacing the old 36/14/1800 + half-L4 configuration.
 public class Level10 implements MoveGenerator {
     i32 last_x;
     i32 last_y;
@@ -709,7 +711,8 @@ public class Level10 implements MoveGenerator {
         b2.copy_from(board);
         // 2026-11-09: unified compute ladder -- every level runs the same
         // selective search; only time budget / depth / width differ.
-        i32 enc = b2.search_root_timed(color, 36, 5, 14, 1800, 20, 0);
+        // 2026-12-23 AI-24: LV10 uses LV9 parameters and caps at 1.9s/move.
+        i32 enc = b2.search_root_timed(color, 28, 5, 12, 1900, 20, 0);
         if (enc < 0) {
             // Wood rules forbid passing: fall back to any legal point.
             enc = b2.any_legal_move(color);
