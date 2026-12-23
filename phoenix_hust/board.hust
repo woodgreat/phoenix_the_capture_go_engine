@@ -1486,7 +1486,13 @@ public class Board {
 
     // Rank the current empty points for `color` and keep the best `width`.
     // Ordering priorities (Capture Go): capture an enemy group in atari,
-    // then rescue an own group in atari, then normal contact plays.
+    // rescue an own group in atari, squeeze/atari an enemy low-liberty
+    // group, extend an own low-liberty group, then normal contact plays.
+    // 2026-12-23 AI-23 (0.3.28): score every neighbor group by its liberty
+    // count from lib_map. Previously only enemy 1/2-liberty and own
+    // 1-liberty neighbors scored, so the key 3->2 liberty squeeze move
+    // (and own 2-liberty extension) ranked ~80th and was cut by width
+    // 12-14 inside the search tree (see develop_guide 41.33).
     // Ranking only -- legality is still enforced by the search itself.
     public void select_children(i32 color, i32 width) {
         // 2026-12-03 AI-08: reuse scratch vectors instead of allocating
@@ -1514,21 +1520,33 @@ public class Board {
                                 empt = empt + 1;
                             } else if (nc == color) {
                                 own = own + 1;
-                                if (this.lib_map[nx * 13 + ny] == 1) {
+                                i32 oL = this.lib_map[nx * 13 + ny];
+                                if (oL <= 1) {
                                     score = score + 900;
-                                } else if (this.lib_map[nx * 13 + ny] == 2) {
-                                    score = score + 60;
+                                } else if (oL == 2) {
+                                    score = score + 350;
+                                    lib_after = lib_after + 1;
+                                } else if (oL == 3) {
+                                    score = score + 120;
                                     lib_after = lib_after + 1;
                                 } else {
+                                    score = score + 20;
                                     lib_after = lib_after + 1;
                                 }
                             } else {
                                 en = en + 1;
-                                if (this.lib_map[nx * 13 + ny] == 1) {
+                                i32 eL = this.lib_map[nx * 13 + ny];
+                                if (eL <= 1) {
                                     score = score + 2000;
                                     cap_adj = 1;
-                                } else if (this.lib_map[nx * 13 + ny] == 2) {
-                                    score = score + 200;
+                                } else if (eL == 2) {
+                                    score = score + 700;
+                                } else if (eL == 3) {
+                                    score = score + 400;
+                                } else if (eL == 4) {
+                                    score = score + 150;
+                                } else {
+                                    score = score + 40;
                                 }
                             }
                         }
@@ -1536,7 +1554,7 @@ public class Board {
                     // approximate suicide filter: no empty neighbour, no own
                     // group that keeps a liberty, and no capture either
                     if (empt > 0 || lib_after > 0 || cap_adj == 1) {
-                        score = score + empt * 30 + own * 15 + en * 10;
+                        score = score + empt * 20 + own * 10 + en * 5;
                         i32 ddx = x - 6;
                         i32 ddy = y - 6;
                         if (ddx < 0) {
@@ -1545,7 +1563,7 @@ public class Board {
                         if (ddy < 0) {
                             ddy = 0 - ddy;
                         }
-                        score = score + (12 - ddx - ddy) * 2;
+                        score = score + (12 - ddx - ddy);
                         this.sc_cand.push(x * 13 + y);
                         this.sc_score.push(score);
                     }
@@ -1575,6 +1593,15 @@ public class Board {
                 this.sc_score[bi as usize] = -999999;
             }
         }
+    }
+
+    // Read-only accessors for the last select_children() result (tests).
+    public i32 child_count() {
+        return this.child_n;
+    }
+
+    public i32 child_at(i32 idx) {
+        return this.child_buf[idx];
     }
 
     // Alpha-beta minimax over the top-`width` children of every node.

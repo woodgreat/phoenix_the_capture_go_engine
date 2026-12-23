@@ -1,0 +1,56 @@
+// test_squeeze_order.hust - AI-23 (0.3.28) move ordering regression
+//
+// A White two-stone group at (6,5)/(6,6) has exactly three liberties:
+// (6,4), (6,7), (7,6).  Before 0.3.28 select_children only scored enemy
+// 1/2-liberty neighbors, so the key 3->2 squeeze moves scored ~120 and
+// lost to empty central points (~140) outside the top 8.  After the fix
+// the squeeze points must be in the top 8.
+
+use board;
+
+void check(bool cond, String name) {
+    if (cond) {
+        println!("  [PASS] {}", name);
+    } else {
+        println!("  [FAIL] {}", name);
+    }
+}
+
+void main() {
+    println!("=== squeeze move ordering test ===");
+    Board b = new Board();
+    b.clear();
+    // White group with exactly 3 liberties: (6,4), (6,7), (7,6).
+    b.place_raw(5, 5, 1);
+    b.place_raw(5, 6, 1);
+    b.place_raw(7, 5, 1);
+    b.place_raw(6, 5, 2);
+    b.place_raw(6, 6, 2);
+
+    i32 libs = b.count_liberties(6, 5);
+    check(libs == 3, "white group has exactly 3 liberties");
+
+    b.build_liberty_map();
+    b.select_children(1, 8);
+    i32 n = b.child_count();
+    check(n == 8, "select_children returns 8 children");
+
+    bool has_squeeze = false;
+    for (i32 i = 0; i < n; i++) {
+        i32 enc = b.child_at(i);
+        if (enc == 6 * 13 + 4 || enc == 6 * 13 + 7 || enc == 7 * 13 + 6) {
+            has_squeeze = true;
+        }
+    }
+    check(has_squeeze, "a 3-liberty squeeze point is inside top 8");
+
+    bool top_squeeze = false;
+    for (i32 i = 0; i < 3; i++) {
+        i32 enc = b.child_at(i);
+        if (enc == 6 * 13 + 4 || enc == 6 * 13 + 7 || enc == 7 * 13 + 6) {
+            top_squeeze = true;
+        }
+    }
+    check(top_squeeze, "a 3-liberty squeeze point is inside top 3");
+    println!("=== done ===");
+}
